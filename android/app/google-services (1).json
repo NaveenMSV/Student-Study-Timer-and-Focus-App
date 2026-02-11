@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "450487603499",
+    "project_id": "study-focus-app-150ea",
+    "storage_bucket": "study-focus-app-150ea.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:450487603499:android:f73085aa532eb1a72ff56e",
+        "android_client_info": {
+          "package_name": "com.example.study_focus"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "450487603499-495jgl2l7dkr27mu85paihhnus2nvqg0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.study_focus",
+            "certificate_hash": "135a4b624fec212aec9a8431034f6949ad38e6c5"
+          }
+        },
+        {
+          "client_id": "450487603499-n7acmilhlbg2a5f3vmav2haqrdufj7bi.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB4A4GfEGf3pzBUK9sdKoqVbXUF9ZXFdRI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "450487603499-n7acmilhlbg2a5f3vmav2haqrdufj7bi.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "450487603499-0k8n420ak17ujlqm3s6degf0o9dkdnk0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.studyFocus"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
