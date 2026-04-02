@@ -1,8 +1,86 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 
+class SessionHistory {
+  final String date;
+  final int minutes;
+  final String type; // 'study' or 'break'
+  final String time;
+
+  SessionHistory({
+    required this.date,
+    required this.minutes,
+    required this.type,
+    required this.time,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        'minutes': minutes,
+        'type': type,
+        'time': time,
+      };
+
+  factory SessionHistory.fromJson(Map<String, dynamic> json) => SessionHistory(
+        date: json['date'],
+        minutes: json['minutes'],
+        type: json['type'],
+        time: json['time'],
+      );
+}
+
 class StatsService {
   static const String _totalMinutesKey = "total_study_minutes";
+  static const String _streakKey = 'daily_streak';
+  static const String _lastDateKey = 'last_study_date';
+  static const String _historyKey = 'session_history';
+  static const String _goalPrefix = 'daily_goal_';
+
+  // ================================
+  // HISTORY LOGIC
+  // ================================
+
+  static Future<void> saveSession(int minutes, String type) async {
+    final prefs = await SharedPreferences.getInstance();
+    final historyJson = prefs.getStringList(_historyKey) ?? [];
+
+    final now = DateTime.now();
+    final session = SessionHistory(
+      date: DateFormat('yyyy-MM-dd').format(now),
+      minutes: minutes,
+      type: type,
+      time: DateFormat('hh:mm a').format(now),
+    );
+
+    historyJson.insert(0, jsonEncode(session.toJson())); // Newest first
+    await prefs.setStringList(_historyKey, historyJson);
+  }
+
+  static Future<List<SessionHistory>> getHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final historyJson = prefs.getStringList(_historyKey) ?? [];
+    return historyJson
+        .map((item) => SessionHistory.fromJson(jsonDecode(item)))
+        .toList();
+  }
+
+  // ================================
+  // TODAY GOAL LOGIC (With Daily Reset Support)
+  // ================================
+
+  static Future<int> getTodayGoal() async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _goalPrefix + DateFormat('yyyy-MM-dd').format(DateTime.now());
+    return prefs.getInt(key) ?? 0;
+  }
+
+  static Future<void> addTodayGoal(int minutes) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _goalPrefix + DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final currentGoal = prefs.getInt(key) ?? 0;
+    await prefs.setInt(key, currentGoal + minutes);
+  }
 
   // ================================
   // EXISTING LOGIC (UNCHANGED)
@@ -25,7 +103,7 @@ class StatsService {
   }
 
   // ================================
-  // TODAY + WEEKLY LOGIC (SAFE)
+  // TODAY + WEEKLY LOGIC (Daily Reset support)
   // ================================
 
   static Future<void> addStudyMinutes(int minutes) async {
@@ -35,82 +113,75 @@ class StatsService {
     final total = prefs.getInt(_totalMinutesKey) ?? 0;
     await prefs.setInt(_totalMinutesKey, total + minutes);
 
-    // 🔹 TODAY
+    // 🔹 TODAY (Date-stamped key ensures daily reset)
     final todayKey = _todayKey();
     final todayMinutes = prefs.getInt(todayKey) ?? 0;
-    await prefs.setInt(todayKey, todayMinutes + minutes);
-
-    // for StatsPage
-    await prefs.setInt('todayStudyMinutes', todayMinutes + minutes);
+    final newTodayMinutes = todayMinutes + minutes;
+    await prefs.setInt(todayKey, newTodayMinutes);
 
     // 🔹 WEEKLY (Mon–Sun)
-    final weekKey = _currentWeekKey();
+    final weekKey = _getWeekKey(DateTime.now());
     final weekData =
         prefs.getStringList(weekKey) ?? List.generate(7, (_) => '0');
 
-    final dayIndex = DateTime.now().weekday - 1; // Mon = 0
+    final dayIndex = DateTime.now().weekday - 1;
     final currentDay = int.parse(weekData[dayIndex]);
     weekData[dayIndex] = (currentDay + minutes).toString();
-
     await prefs.setStringList(weekKey, weekData);
+
+    // 🔹 SAVE TO HISTORY
+    await saveSession(minutes, 'study');
+
+    // 🔹 STREAK
+    await _updateDailyStreak(newTodayMinutes);
   }
 
-  static Future<List<int>> getWeeklyMinutes() async {
+  static Future<List<int>> getWeeklyMinutes({int weekOffset = 0}) async {
     final prefs = await SharedPreferences.getInstance();
-    final weekKey = _currentWeekKey();
-
-    final data =
-        prefs.getStringList(weekKey) ?? List.generate(7, (_) => '0');
-
+    final targetDate = DateTime.now().add(Duration(days: weekOffset * 7));
+    final weekKey = _getWeekKey(targetDate);
+    final data = prefs.getStringList(weekKey) ?? List.generate(7, (_) => '0');
     return data.map((e) => int.parse(e)).toList();
   }
 
   // ================================
-  // 🔥 DAILY STREAK LOGIC (NEW)
+  // 🔥 DAILY STREAK SYSTEM
   // ================================
 
-  static const String _streakKey = 'daily_streak';
-  static const String _lastDateKey = 'last_study_date';
-
-  /// Call this AFTER addStudyMinutes()
-  static Future<int> updateDailyStreak(int todayMinutes) async {
+  static Future<void> _updateDailyStreak(int todayMinutes) async {
     final prefs = await SharedPreferences.getInstance();
-
-    final today =
-    DateTime.now().toIso8601String().substring(0, 10); // yyyy-MM-dd
-
+    final today = DateTime.now().toIso8601String().substring(0, 10);
     final lastDate = prefs.getString(_lastDateKey);
     int streak = prefs.getInt(_streakKey) ?? 0;
 
-    // 🎯 DAILY GOAL (change if needed)
     const int dailyGoalMinutes = 45;
-
-    if (todayMinutes < dailyGoalMinutes) {
-      return streak; // ❌ goal not reached
-    }
+    if (todayMinutes < dailyGoalMinutes) return;
 
     if (lastDate == null) {
       streak = 1;
     } else {
       final last = DateTime.parse(lastDate);
       final diff = DateTime.now().difference(last).inDays;
-
       if (diff == 1) {
-        streak += 1; // 🔥 continue
+        streak += 1;
       } else if (diff > 1) {
-        streak = 1; // ❌ broken → reset
+        streak = 1;
       }
     }
 
     await prefs.setString(_lastDateKey, today);
     await prefs.setInt(_streakKey, streak);
-
-    return streak;
   }
 
   static Future<int> getStreak() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_streakKey) ?? 0;
+  }
+
+  static Future<int> getTodayMinutes() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Using date-stamped key ensures we only get minutes for "Today"
+    return prefs.getInt(_todayKey()) ?? 0;
   }
 
   // ================================
@@ -121,13 +192,10 @@ class StatsService {
     return 'day_${DateFormat('yyyy-MM-dd').format(DateTime.now())}';
   }
 
-  // 🔥 FIXED – SAFE WEEK KEY (NO intl week parsing)
-  static String _currentWeekKey() {
-    final now = DateTime.now();
-    final firstDayOfYear = DateTime(now.year, 1, 1);
-    final daysSinceStart = now.difference(firstDayOfYear).inDays;
+  static String _getWeekKey(DateTime date) {
+    final firstDayOfYear = DateTime(date.year, 1, 1);
+    final daysSinceStart = date.difference(firstDayOfYear).inDays;
     final weekOfYear = (daysSinceStart / 7).floor() + 1;
-
-    return 'week_${now.year}_$weekOfYear';
+    return 'week_${date.year}_$weekOfYear';
   }
 }

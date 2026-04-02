@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'focus_timer_page.dart';
+import '../utils/stats_service.dart';
 
 class TimerSetupPage extends StatefulWidget {
   const TimerSetupPage({super.key});
@@ -119,7 +120,7 @@ class _TimerSetupPageState extends State<TimerSetupPage> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                onPressed: () {
+                onPressed: () async {
                   if (totalMinutes < 45) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -130,7 +131,12 @@ class _TimerSetupPageState extends State<TimerSetupPage> {
                     return;
                   }
 
-                  Navigator.push(
+                  // 🎯 Update cumulative daily goal
+                  await StatsService.addTodayGoal(totalMinutes);
+
+                  if (!mounted) return;
+
+                  await Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => FocusTimerPage(
@@ -138,6 +144,10 @@ class _TimerSetupPageState extends State<TimerSetupPage> {
                       ),
                     ),
                   );
+                  
+                  if (mounted) {
+                    Navigator.pop(context);
+                  }
                 },
                 child: const Text(
                   "Start Focus",
